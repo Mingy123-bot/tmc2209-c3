@@ -1,0 +1,132 @@
+# Wiring: ESP32-C3 → TMC2209 (Zave 国产 standalone module) → 42 stepper
+
+This module has no working UART (vendor states UART is unsupported), so the driver
+runs standalone: microsteps from MS1/MS2, current from the trim pot, motion from
+STEP/DIR. That is all the firmware uses.
+
+## 1. Power
+
+| From | To | Note |
+|---|---|---|
+| 12–24 V PSU `+` | driver `VM` | 5.5–38 V allowed. 12–24 V is the sane range for a 42 motor |
+| 12–24 V PSU `−` | driver `GND` | (the GND next to VM) |
+| C3 `3V3` | driver `VIO` | sets logic threshold to 3.3 V. Never feed 12 V here |
+| 12–24 V PSU `−` | C3 `GND` | **common ground is mandatory** |
+
+- Put a **100 µF / 35 V electrolytic across VM–GND** at the driver, leads < 10 cm.
+  The module's own cap only handles the chopper, not stepper back-EMF.
+- The C3 must be powered separately (USB, or 5 V from a buck off the same PSU).
+  Do not put 12 V on the C3's 5V pin.
+- **Never** plug or unplug the motor while VM is on.
+
+## 2. Signals (firmware pin map, `main/main.c`)
+
+| C3 pin | Driver pin | Direction | Note |
+|---|---|---|---|
+| GPIO3 | `STEP` | C3 → driver | LEDC PWM, 50 % duty; frequency = step rate |
+| GPIO4 | `DIR` | C3 → driver | level = direction |
+| GPIO5 | `EN` | C3 → driver | **active LOW** — low = coils energised |
+| 3V3 | `VIO` | — | logic supply |
+| GND | `GND` | — | next to VIO |
+
+GPIO3/4/5 are safe on a C3 SuperMini / DevKitM-1. Avoid GPIO2/8/9 (strapping),
+18/19 (native USB), 20/21 (UART0) if you re-map.
+
+Optional belt-and-braces: 10 kΩ from `EN` to `VIO`. The TMC2209 has an internal
+pulldown on EN, so between power-up and the firmware's first GPIO write the motor
+can be briefly energised. The pull-up holds it off. (Firmware drives it low for
+`E1`, so a 10 k pull-up does not fight it.)
+
+## 3. Microsteps — MS1 / MS2
+
+Vendor table for this board (it is **not** the datasheet ordering — trust the
+silkscreen table, then verify):
+
+| MS1 | MS2 | Microstep |
+|---|---|---|
+| 0 | 0 | 1/8 |
+| 1 | 1 | 1/16 |
+| 1 | 0 | 1/32 |
+| 0 | 1 | 1/64 |
+
+Firmware default is **1/16** → tie **MS1 and MS2 to VIO (3.3 V)**, either with
+jumpers on the header or by soldering the pads if the board has them.
+`MS3` → GND (stealthChop; spreadCycle is louder and needs more current).
+`CLK` / `NC` → leave floating.
+
+Calibration check after first power-up:
+
+```
+E1
+M3200        # 3200 µsteps = 1 turn at 1/16 on a 1.8° motor
+```
+
+Shaft does exactly **one revolution** → correct. Four revolutions → you are at
+1/64; change `MICROSTEPS` in `main/main.c` or re-strap MS1/MS2.
+
+## 4. Motor coils
+
+| Driver | Motor |
+|---|---|
+| `M1A` / `M1B` | coil A |
+| `M2A` / `M2B` | coil B |
+
+On a 4-wire 42 motor, find the pairs with a multimeter: a **few ohms** between the
+two wires of a coil, **open circuit** across coils. Typical NEMA17 colouring is
+black+green = A, red+blue = B — verify, do not trust it.
+
+Getting this wrong is the #1 failure: the motor buzzes, vibrates, or holds torque
+but does not rotate.
+
+Direction: TMC2xxx drivers are historically DIR-inverted vs an A4988, so "positive
+steps" may turn the way you do not expect. Fix in software (`D0` / `D1`, or send a
+negative `M`) or by swapping the two wires of **one** coil.
+
+## 5. Current (the trim pot)
+
+Set current with the pot; there is no UART to do it in software.
+
+Watterott's SilentStepStick formula for TMC2209 gives
+`I_RMS ≈ Vref / 2.5 V × 1.77 A ≈ 0.71 × Vref`, i.e. `0.85 V ≈ 0.6 A`,
+`1.1 V ≈ 0.78 A`. Measure Vref at the pot wiper with the driver powered, motor
+connected, driver disabled (`E0`).
+
+- Start at **half the motor's rated current** (typical 42 motor: 1.0–1.7 A rated →
+  0.5–0.8 A RMS). This board is rated 2 A max, **1.2 A recommended**.
+- Clones can use a different sense resistor, so treat the formula as a starting
+  point. Raise in 0.1 V steps only if you actually lose steps; back off if the
+  heatsink goes past ~80 °C.
+- The chip self-limits and thermally shuts down around 150 °C, but the module's
+  regulator and MOSFETs can die first. Heatsink on, airflow on.
+
+## 6. Flash and first run
+
+```bash
+. ~/.espressif/v5.5.4/esp-idf/export.sh     # needs python3 = 3.10 on PATH
+idf.py -p /dev/ttyACM0 flash monitor
+```
+
+If `export.sh` complains about a missing `idf5.5_py3.14_env`, your shell's
+`python3` is 3.14; run `export PATH=/usr/bin:$PATH` first (that is 3.10).
+
+```
+E1            # energise
+S2000         # 2000 µsteps/s = 0.625 rev/s
+A20000        # 20000 µsteps/s² ramp
+M3200         # one turn forward
+M-3200        # back
+P             # status
+E0            # de-energise (motor goes free)
+```
+
+## 7. Failure cheat sheet
+
+| Symptom | Cause |
+|---|---|
+| Motor buzzes / vibrates, no rotation | coil pairing wrong, or only one coil connected |
+| Nothing at all, no holding torque | `EN` still high (`E1`?), or VIO not powered |
+| Holds torque but ignores STEP | STEP not on the pin you think (LEDC pin map), or GND not common |
+| Turns 4× the commanded angle | microstep strapping (1/64 instead of 1/16) |
+| Turns the wrong way | DIR sense — swap sign in software or one coil's wires |
+| Random stalls at speed | current too low, or `S` too high for the motor's torque curve |
+| Resets/glitches at high speed | no bulk cap on VM, shared ground too thin, PSU sagging |

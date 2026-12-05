@@ -1,0 +1,6 @@
+# Console on the C3's native USB port (GPIO18/19). Baud is ignored there.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# 1 ms FreeRTOS tick: motion_task relies on vTaskDelay(1) being 1 ms.
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
