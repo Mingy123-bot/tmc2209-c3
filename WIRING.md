@@ -132,7 +132,41 @@ printf 'T1\r' > /dev/ttyACM0           # motor sweeps
 printf 'T0\r' > /dev/ttyACM0           # stop
 ```
 
-## 7. Failure cheat sheet
+## 7. Top speed sweep
+
+The firmware ceiling is 100 000 µsteps/s (= 1875 rpm at 1/16), so the motor is
+the limit, not the step generator. To find where it actually stalls:
+
+```
+E1
+W1        # starts at 500 us/s, +40 %/s, prints "sweep <us/s> = <rpm>" every second
+W0        # stop; note the last rpm before the shaft stopped tracking
+```
+
+Judge "stall" by eye: the shaft stops advancing while the driver keeps buzzing.
+Then set the working speed to ~70 % of that: `S<us/s>`.
+
+Expected ceiling for a 42×40 / 0.4 N·m motor like the A0022 (1.5 A/phase,
+3.8 mH, Kt ≈ 0.27 N·m/A ≈ 2.8 V per rev/s of back-EMF):
+
+| VM | realistic no-load top speed |
+|---|---|
+| 12 V | 250–300 rpm (≈ 13–16 kHz at 1/16) |
+| 24 V | 450–500 rpm (≈ 24–27 kHz at 1/16) |
+| 36 V | 650–750 rpm |
+
+Raising VM, not the firmware, is what buys speed here — back-EMF at 500 rpm is
+already ~23 V, so a 12 V supply physically cannot get there. Above ~110 rpm the
+winding inductance (3.8 mH, τ = L/R = 1.7 ms) starts to limit current, which is
+why 24 V is the sensible minimum for this motor.
+
+The driver is set to ≤1.2 A RMS against a 1.5 A motor, so you get ~80 % of the
+datasheet torque (≈ 0.32 N·m) — that is the board's rating, not a mistake.
+
+Note: a "42" stepper is a 42 mm frame, i.e. NEMA 17 class. NEMA 42 is a 110 mm
+frame motor (3–12 N·m) and would need a different driver entirely.
+
+## 8. Failure cheat sheet
 
 | Symptom | Cause |
 |---|---|

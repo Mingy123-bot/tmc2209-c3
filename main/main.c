@@ -32,7 +32,7 @@
 #define FULL_STEPS 200         /* 1.8 deg motor */
 #define MICROSTEPS 16          /* must match MS1/MS2 strapping on the driver */
 
-#define MAX_HZ   25000.0f      /* microsteps/s ceiling */
+#define MAX_HZ   100000.0f     /* microsteps/s ceiling; the motor is the limit, not us */
 #define MIN_HZ   5.0f          /* LEDC floor at 14-bit resolution */
 
 #define SWEEP    3200          /* ping-pong test travel: one turn at 1/16 */
@@ -50,6 +50,8 @@ static float    vel;                  /* current ramp speed, for status */
 static int8_t   dir_lvl;              /* DIR pin level */
 static bool     en;                   /* driver enabled */
 static volatile bool demo;            /* T1: ping-pong between 0 and SWEEP */
+static volatile bool sweep;           /* W1: speed sweep to find the top speed */
+static float    sweep_t;              /* seconds since last sweep bump */
 static volatile bool moving;
 
 /* ---- step pulse generator --------------------------------------------- */
@@ -93,7 +95,7 @@ static void step_hz(uint32_t hz)
 
 static void driver_enable(bool on)
 {
-    if (!on) { target = pos; step_off(); vel = 0; moving = false; demo = false; }
+    if (!on) { target = pos; step_off(); vel = 0; moving = false; demo = false; sweep = false; }
     en = on;
     gpio_set_level(PIN_EN, on ? 0 : 1);   /* EN is active LOW */
 }
@@ -112,6 +114,17 @@ static void motion_task(void *arg)
         last = now;
         if (!en) continue;
 
+        if (sweep) {                       /* +40 %/s until it stalls; note the rpm */
+            sweep_t += dt;
+            if (sweep_t >= 1.0f) {
+                sweep_t = 0.0f;
+                vmax = fminf(vmax * 1.4f, MAX_HZ);
+                printf("sweep %6.0f us/s = %5.1f rpm\n", (double)vel,
+                       (double)vel * 60.0 / (FULL_STEPS * MICROSTEPS));
+                fflush(stdout);
+            }
+        }
+
         int32_t tgt = target;              /* single 32-bit read, safe to race */
         float rem = (float)tgt - pos_f;
 
@@ -122,7 +135,8 @@ static void motion_task(void *arg)
             v = 0.0f;
             pos_f = (float)tgt;
             pos = tgt;
-            if (demo) target = (tgt >= SWEEP) ? 0 : SWEEP;   /* keep sweeping */
+            if (demo) target = (tgt >= SWEEP) ? 0 : SWEEP;  /* keep sweeping */
+            if (sweep) target = pos + 100000000;            /* keep running */
             continue;
         }
         moving = true;
@@ -155,6 +169,7 @@ static const char HELP[] =
     "G<steps>     absolute move\n"
     "X            stop now (no ramp)\n"
     "T0/T1        stop / start ping-pong test (needs E1)\n"
+    "W0/W1        stop / start speed sweep, prints rpm as it climbs\n"
     "Z            zero position\n"
     "P            print status\n"
     "H            this help\n";
@@ -198,6 +213,12 @@ static void handle(char *line)
         vel = 0;
         moving = false;
         demo = false;
+        sweep = false;
+        break;
+    case 'W':
+        sweep = (arg != 0);
+        if (sweep) { vmax = 500; accel = 400000; sweep_t = 0; target = pos + 100000000; }
+        else { target = pos; step_off(); vel = 0; moving = false; }
         break;
     case 'T':
         demo = (arg != 0);
