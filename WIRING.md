@@ -111,6 +111,7 @@ If `export.sh` complains about a missing `idf5.5_py3.14_env`, your shell's
 
 ```
 E1            # energise
+J1            # spin one way forever at S (J-1 reverse, J0 stop)
 S2000         # 2000 µsteps/s = 0.625 rev/s
 A20000        # 20000 µsteps/s² ramp
 M3200         # one turn forward

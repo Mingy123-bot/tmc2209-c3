@@ -52,6 +52,7 @@ static bool     en;                   /* driver enabled */
 static volatile bool demo;            /* T1: ping-pong between 0 and SWEEP */
 static volatile bool sweep;           /* W1: speed sweep to find the top speed */
 static float    sweep_t;              /* seconds since last sweep bump */
+static volatile int8_t jog;          /* J1 / J-1: spin this way forever */
 static volatile bool moving;
 
 /* ---- step pulse generator --------------------------------------------- */
@@ -95,7 +96,7 @@ static void step_hz(uint32_t hz)
 
 static void driver_enable(bool on)
 {
-    if (!on) { target = pos; step_off(); vel = 0; moving = false; demo = false; sweep = false; }
+    if (!on) { target = pos; step_off(); vel = 0; moving = false; demo = false; sweep = false; jog = 0; }
     en = on;
     gpio_set_level(PIN_EN, on ? 0 : 1);   /* EN is active LOW */
 }
@@ -137,6 +138,12 @@ static void motion_task(void *arg)
             pos = tgt;
             if (demo) target = (tgt >= SWEEP) ? 0 : SWEEP;  /* keep sweeping */
             if (sweep) target = pos + 100000000;            /* keep running */
+            if (jog) {
+                if (pos > 1000000000 || pos < -1000000000) {   /* int32 headroom */
+                    pos = 0; pos_f = 0.0f;                     /* no absolute ref while jogging */
+                }
+                target = pos + jog * 100000000;
+            }
             continue;
         }
         moving = true;
@@ -170,6 +177,7 @@ static const char HELP[] =
     "X            stop now (no ramp)\n"
     "T0/T1        stop / start ping-pong test (needs E1)\n"
     "W0/W1        stop / start speed sweep, prints rpm as it climbs\n"
+    "J1 / J-1     spin one way forever at the S speed; J0 to stop\n"
     "Z            zero position\n"
     "P            print status\n"
     "H            this help\n";
@@ -199,6 +207,7 @@ static void handle(char *line)
         fflush(stdout);
         return;
     }
+    if (strchr("MGJXTW", cmd)) jog = 0;    /* any new move cancels the jog */
 
     switch (cmd) {
     case 'E': driver_enable(arg != 0); break;
@@ -218,6 +227,11 @@ static void handle(char *line)
         break;
     case 'M': target = pos + (int32_t)arg; break;
     case 'G': target = (int32_t)arg; break;
+    case 'J':
+        jog = arg > 0 ? 1 : (arg < 0 ? -1 : 0);
+        if (jog) { target = pos + jog * 100000000; }
+        else { target = pos; step_off(); vel = 0; moving = false; }
+        break;
     case 'X':
         /* ponytail: instant stop, may lose steps at speed; use M with a
          * near target if you need a ramped stop. */

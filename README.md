@@ -38,6 +38,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 | `X` | stop now, no ramp |
 | `T1` / `T0` | start / stop ping-pong test (one turn each way, needs `E1`) |
 | `W1` / `W0` | speed sweep: +40 %/s, prints rpm each second until the motor stalls |
+| `J1` / `J-1` / `J0` | spin forward / reverse forever at `S`, stop |
 | `Z` | zero position |
 | `P` | status |
 
