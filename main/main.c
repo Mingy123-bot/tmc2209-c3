@@ -183,11 +183,24 @@ static void status(void)
     fflush(stdout);
 }
 
+/* "G" with no number parses as 0 and silently sends the motor home. Refuse it. */
+static int has_num(const char *l)
+{
+    return isdigit((unsigned char)l[1]) || l[1] == '-' || l[1] == '+' || l[1] == '.';
+}
+
 static void handle(char *line)
 {
     float arg = strtof(line + 1, NULL);
+    char cmd = (char)toupper((unsigned char)line[0]);
 
-    switch (toupper((unsigned char)line[0])) {
+    if (strchr("MGSA", cmd) && !has_num(line)) {
+        printf("usage: %c<number>\n", cmd);
+        fflush(stdout);
+        return;
+    }
+
+    switch (cmd) {
     case 'E': driver_enable(arg != 0); break;
     case 'D':
         if (!moving) {
