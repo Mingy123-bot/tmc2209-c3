@@ -35,6 +35,8 @@
 #define MAX_HZ   25000.0f      /* microsteps/s ceiling */
 #define MIN_HZ   5.0f          /* LEDC floor at 14-bit resolution */
 
+#define SWEEP    3200          /* ping-pong test travel: one turn at 1/16 */
+
 #define STEP_TIMER LEDC_TIMER_0
 #define STEP_CH    LEDC_CHANNEL_0
 
@@ -47,6 +49,7 @@ static float    pos_f;                /* exact commanded position */
 static float    vel;                  /* current ramp speed, for status */
 static int8_t   dir_lvl;              /* DIR pin level */
 static bool     en;                   /* driver enabled */
+static volatile bool demo;            /* T1: ping-pong between 0 and SWEEP */
 static volatile bool moving;
 
 /* ---- step pulse generator --------------------------------------------- */
@@ -90,7 +93,7 @@ static void step_hz(uint32_t hz)
 
 static void driver_enable(bool on)
 {
-    if (!on) { target = pos; step_off(); vel = 0; moving = false; }
+    if (!on) { target = pos; step_off(); vel = 0; moving = false; demo = false; }
     en = on;
     gpio_set_level(PIN_EN, on ? 0 : 1);   /* EN is active LOW */
 }
@@ -119,6 +122,7 @@ static void motion_task(void *arg)
             v = 0.0f;
             pos_f = (float)tgt;
             pos = tgt;
+            if (demo) target = (tgt >= SWEEP) ? 0 : SWEEP;   /* keep sweeping */
             continue;
         }
         moving = true;
@@ -150,6 +154,7 @@ static const char HELP[] =
     "M<steps>     relative move (signed)\n"
     "G<steps>     absolute move\n"
     "X            stop now (no ramp)\n"
+    "T0/T1        stop / start ping-pong test (needs E1)\n"
     "Z            zero position\n"
     "P            print status\n"
     "H            this help\n";
@@ -192,6 +197,11 @@ static void handle(char *line)
         step_off();
         vel = 0;
         moving = false;
+        demo = false;
+        break;
+    case 'T':
+        demo = (arg != 0);
+        if (!demo) { target = pos; step_off(); vel = 0; moving = false; }
         break;
     case 'Z':
         if (!moving) { pos = 0; pos_f = 0; target = 0; }

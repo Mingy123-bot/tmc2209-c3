@@ -115,8 +115,21 @@ S2000         # 2000 µsteps/s = 0.625 rev/s
 A20000        # 20000 µsteps/s² ramp
 M3200         # one turn forward
 M-3200        # back
+T1            # or: sweep back and forth on its own until T0
 P             # status
 E0            # de-energise (motor goes free)
+```
+
+Nothing moves on its own: the driver boots **disabled** and the only input is the
+USB console. Any serial terminal works on `/dev/ttyACM0` (`tio`, `picocom`,
+`idf.py monitor` — USB-CDC ignores the baud rate). No terminal handy:
+
+```bash
+stty -F /dev/ttyACM0 raw 115200
+cat /dev/ttyACM0 &                     # watch replies in this shell
+printf 'E1\r' > /dev/ttyACM0
+printf 'T1\r' > /dev/ttyACM0           # motor sweeps
+printf 'T0\r' > /dev/ttyACM0           # stop
 ```
 
 ## 7. Failure cheat sheet

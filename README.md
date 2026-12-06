@@ -36,6 +36,7 @@ idf.py -p /dev/ttyACM0 flash monitor
 | `M3200` | relative move in µsteps (signed) |
 | `G0` | absolute move |
 | `X` | stop now, no ramp |
+| `T1` / `T0` | start / stop ping-pong test (one turn each way, needs `E1`) |
 | `Z` | zero position |
 | `P` | status |
 
