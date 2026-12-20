@@ -23,8 +23,10 @@ from time import sleep
 __all__ = ["Stepper", "sleep", "enable", "set_speed", "set_accel", "move", "move_by",
            "zero", "stop", "jog", "status", "wait"]
 
+# \s+ not ' ': the firmware's printf uses double spaces around the state word.
 STATUS = re.compile(
-    r"^pos (-?\d+) .* (MOVING|idle) dir (\d) en (\d) v ([\d.]+)/([\d.]+) us/s a ([\d.]+)")
+    r"^pos (-?\d+) .*?\s(MOVING|idle)\s+dir (\d)\s+en (\d)\s+v ([\d.]+)/([\d.]+)"
+    r"\s+us/s\s+a ([\d.]+)")
 
 
 class Stepper:

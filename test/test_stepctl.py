@@ -68,7 +68,7 @@ class FakeFirmware(threading.Thread):
         elif cmd == "J":
             self.target = self.pos + int(num) * 100000000 if num else self.pos
         elif cmd == "P":
-            out = ("pos %d (%.3f rev) %s dir 0 en %d v %.0f/%.0f us/s a %.0f\n" % (
+            out = ("pos %d (%.3f rev)  %s  dir 0  en %d  v %.0f/%.0f us/s  a %.0f\n" % (
                 self.pos, self.pos / 3200.0, "MOVING" if self.pos != self.target else "idle",
                 self.en, self.vmax, self.vmax, self.accel))
         elif cmd != "?":
