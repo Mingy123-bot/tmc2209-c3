@@ -133,7 +133,19 @@ printf 'T1\r' > /dev/ttyACM0           # motor sweeps
 printf 'T0\r' > /dev/ttyACM0           # stop
 ```
 
-## 7. Top speed sweep
+## 7. BOOT button (on-board, no wiring)
+
+The C3's BOOT button is GPIO9 (active low, internal pull-up enabled in
+firmware). Short-press it at runtime to toggle:
+
+- **auto mode ON** — the driver energises itself and runs the `host/example.py`
+  sequence for ever: 7 × (500 → 0) µsteps, then 3 × (1000 → 100 ms → return at
+  half speed). Console move commands are locked out; `P` still reports.
+- **auto mode OFF** — stops where it is, console control returns.
+
+Holding BOOT during power-up still enters the ROM download mode, as always.
+
+## 8. Top speed sweep
 
 The firmware ceiling is 100 000 µsteps/s (= 1875 rpm at 1/16), so the motor is
 the limit, not the step generator. To find where it actually stalls:
@@ -167,7 +179,7 @@ datasheet torque (≈ 0.32 N·m) — that is the board's rating, not a mistake.
 Note: a "42" stepper is a 42 mm frame, i.e. NEMA 17 class. NEMA 42 is a 110 mm
 frame motor (3–12 N·m) and would need a different driver entirely.
 
-## 8. Failure cheat sheet
+## 9. Failure cheat sheet
 
 | Symptom | Cause |
 |---|---|

@@ -15,6 +15,20 @@ Wire it first: **[WIRING.md](WIRING.md)**.
 - Motion runs at a 1 kHz task; the ramp math is `main/ramp.h`, shared with a host
   test.
 
+## BOOT button: auto mode
+
+Pressing BOOT (GPIO9, the on-board button) toggles between the console and an
+auto mode that runs `host/example.py` in firmware — no PC needed:
+
+- 7 × (go to 500 µsteps, back to 0) at 15000 µsteps/s, accel 80000
+- 3 × (go to 1000, wait 0.1 s, drop to 5000 µsteps/s, return to 0, back to 15000)
+- loops until BOOT is pressed again, which stops at the current position and
+  hands control back to the console
+
+While auto mode is active, console move commands (`M G S A J X T W E D Z`) are
+refused; `P` and `H` still work. Keep `auto_task` in `main/main.c` and
+`host/example.py` in sync — they are the same script.
+
 ## Scripting from the host
 
 `host/stepctl.py` is a stdlib-only (termios/select, no pyserial) client for the
@@ -76,6 +90,8 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 ```bash
 cc -I main test/ramp_test.c -lm -o /tmp/ramp_test && /tmp/ramp_test
+cc -pthread -Itest/stubs -Imain test/test_auto_mode.c -lm -o /tmp/test_auto && /tmp/test_auto
+python3 test/test_stepctl.py
 ```
 
 Checks the ramp: accel limit never exceeded, speed ceiling held, target never

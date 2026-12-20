@@ -28,6 +28,7 @@
 #define PIN_STEP  GPIO_NUM_3
 #define PIN_DIR   GPIO_NUM_4
 #define PIN_EN    GPIO_NUM_5   /* active LOW */
+#define PIN_BOOT  GPIO_NUM_9   /* BOOT button (active LOW): console <-> auto mode */
 
 #define FULL_STEPS 200         /* 1.8 deg motor */
 #define MICROSTEPS 16          /* must match MS1/MS2 strapping on the driver */
@@ -53,6 +54,7 @@ static volatile bool demo;            /* T1: ping-pong between 0 and SWEEP */
 static volatile bool sweep;           /* W1: speed sweep to find the top speed */
 static float    sweep_t;              /* seconds since last sweep bump */
 static volatile int8_t jog;          /* J1 / J-1: spin this way forever */
+static volatile bool auto_mode;      /* BOOT toggles this: run host/example.py in-firmware */
 static volatile bool moving;
 
 /* ---- step pulse generator --------------------------------------------- */
@@ -165,6 +167,73 @@ static void motion_task(void *arg)
     }
 }
 
+/* ---- auto mode: the sequence in host/example.py, keep them in sync ----- */
+static void goto_pos(int32_t p)
+{
+    if (!auto_mode) return;
+    target = p;
+    while (auto_mode && (pos != p || moving)) vTaskDelay(pdMS_TO_TICKS(20));
+}
+
+static void auto_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        if (!auto_mode) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+
+        driver_enable(true);
+        vmax = 15000;
+        accel = 80000;
+
+        for (int i = 0; i < 7 && auto_mode; i++) { goto_pos(500); goto_pos(0); }
+        for (int i = 0; i < 3 && auto_mode; i++) {
+            goto_pos(1000);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            vmax = 5000;
+            goto_pos(0);
+            vmax = 15000;
+        }
+    }
+}
+
+/* BOOT button: debounced falling edge flips console <-> auto. GPIO9 is the
+ * C3's strapping pin; holding it through reset still enters download mode as
+ * usual, we only read it at runtime. */
+static void boot_btn_task(void *arg)
+{
+    (void)arg;
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << PIN_BOOT,
+        .mode         = GPIO_MODE_INPUT,
+        .pull_up_en   = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type    = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&io));
+
+    int prev = 1;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        int now = gpio_get_level(PIN_BOOT);
+        if (prev && !now) {
+            vTaskDelay(pdMS_TO_TICKS(30));            /* debounce */
+            if (gpio_get_level(PIN_BOOT) == 0) {
+                auto_mode = !auto_mode;
+                if (auto_mode) {
+                    demo = false; sweep = false; jog = 0;
+                    printf("auto mode ON (example.py sequence) - press BOOT for console\n");
+                } else {
+                    target = pos; step_off(); vel = 0; moving = false;
+                    printf("auto mode OFF (console)\n");
+                }
+                fflush(stdout);
+                while (gpio_get_level(PIN_BOOT) == 0) vTaskDelay(pdMS_TO_TICKS(10));
+            }
+        }
+        prev = gpio_get_level(PIN_BOOT);
+    }
+}
+
 /* ---- console ---------------------------------------------------------- */
 static const char HELP[] =
     "steps/rev = %d (200 x %d microsteps)\n"
@@ -180,7 +249,8 @@ static const char HELP[] =
     "J1 / J-1     spin one way forever at the S speed; J0 to stop\n"
     "Z            zero position\n"
     "P            print status\n"
-    "H            this help\n";
+    "H            this help\n"
+    "BOOT button  toggle console <-> auto mode (runs host/example.py)\n";
 
 static void status(void)
 {
@@ -202,6 +272,11 @@ static void handle(char *line)
     float arg = strtof(line + 1, NULL);
     char cmd = (char)toupper((unsigned char)line[0]);
 
+    if (auto_mode && strchr("MGSAJXTWEDZ", cmd)) {
+        printf("auto mode active - press BOOT to return to console\n");
+        fflush(stdout);
+        return;
+    }
     if (strchr("MGSA", cmd) && !has_num(line)) {
         printf("usage: %c<number>\n", cmd);
         fflush(stdout);
@@ -324,6 +399,8 @@ void app_main(void)
 
     xTaskCreate(motion_task, "motion", 3072, NULL, 10, NULL);
     xTaskCreate(console_task, "console", 4096, NULL, 5, NULL);
+    xTaskCreate(auto_task, "auto", 3072, NULL, 4, NULL);
+    xTaskCreate(boot_btn_task, "boot", 2048, NULL, 6, NULL);
 
     printf("\ntmc2209-c3: STEP=GPIO%d DIR=GPIO%d EN=GPIO%d (active low)\n"
            "motor disabled at boot -> send E1, then M<steps>. H = help\n",
