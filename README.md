@@ -15,6 +15,34 @@ Wire it first: **[WIRING.md](WIRING.md)**.
 - Motion runs at a 1 kHz task; the ramp math is `main/ramp.h`, shared with a host
   test.
 
+## Scripting from the host
+
+`host/stepctl.py` is a stdlib-only (termios/select, no pyserial) client for the
+console, so a script reads like the command set:
+
+```python
+from stepctl import *          # or: from stepctl import Stepper
+
+enable()
+set_speed(15000)               # microsteps/s
+set_accel(50000)               # microsteps/s^2
+move(500)                      # ABSOLUTE position, blocks until it arrives
+move(0)
+sleep(2)
+```
+
+- `move(p)` is absolute (`G`); `move_by(n)` is relative (`M`) and also blocks.
+- `wait()` blocks until the slider is idle; both raise `TimeoutError` if the
+  firmware goes quiet (cable pulled, board reset).
+- Also: `jog(±1/0)`, `zero()`, `stop()`, `status()`, `Stepper(port, timeout)`
+  and the context manager form.
+- 3200 µsteps = one turn at 1/16 on a 1.8° motor.
+
+```bash
+python3 host/example.py                 # /dev/ttyACM0, run from host/
+python3 test/test_stepctl.py            # pty fake firmware, no board needed
+```
+
 ## Build
 
 ```bash
